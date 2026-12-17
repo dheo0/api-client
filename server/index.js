@@ -45,15 +45,22 @@ app.post('/api/import', async (req, res) => {
         if (rb) { const [ct, v] = Object.entries(rb)[0]; headers['Content-Type'] = ct; body = JSON.stringify(sample(v.schema), null, 2) }
         const p2 = op.parameters?.find(p => p.in === 'body') // Swagger 2
         if (p2) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(sample(p2.schema), null, 2) }
-        const query = {} // in: query 파라미터 (경로 공통 + 오퍼레이션)
+        const query = {}, queryMeta = {} // in: query 파라미터 (경로 공통 + 오퍼레이션) + 직렬화 방식(style/explode)
+        // Swagger 2 collectionFormat → OAS3 style/explode. ponytail: tsv는 csv로 근사
+        const SW2 = { csv: ['form', false], multi: ['form', true], ssv: ['spaceDelimited', false], pipes: ['pipeDelimited', false], tsv: ['form', false] }
+        const val = (sc, ex) => ex ?? sc?.default ?? sc?.example ?? sc?.enum?.[0] ?? (sc?.type === 'array' ? [] : sc?.type === 'object' && sc.properties ? Object.fromEntries(Object.entries(sc.properties).map(([k, v]) => [k, val(v)])) : '')
         for (const prm of [...(pi.parameters || []), ...(op.parameters || [])].filter(x => x.in === 'query')) {
-          const sch = prm.schema ?? prm // Swagger 2는 schema 없이 type/default가 파라미터에 직접 있음
-          const val = (sc, ex) => ex ?? sc?.default ?? sc?.example ?? sc?.enum?.[0] ?? (sc?.type === 'array' ? [] : '')
-          if (sch.type === 'object' && sch.properties && prm.explode !== false) // form/explode: 객체는 속성별 쿼리 파라미터로 펼침 (Swagger UI와 동일)
+          const content = prm.content && Object.values(prm.content)[0] // content 파라미터: 값 전체가 JSON 문자열
+          const sch = content?.schema ?? prm.schema ?? prm // Swagger 2는 schema 없이 type/default가 파라미터에 직접 있음
+          let style, explode
+          if (content) style = 'json'
+          else if (prm.schema === undefined) [style, explode] = SW2[prm.collectionFormat || 'csv'] ?? ['form', false] // Swagger 2 (기본 csv)
+          else { style = prm.style ?? 'form'; explode = prm.explode ?? style === 'form' }
+          if (!content && sch.type === 'object' && sch.properties && style === 'form' && explode) // form/explode 객체는 속성별 파라미터로 펼침 (Swagger UI와 동일)
             for (const [k, v] of Object.entries(sch.properties)) query[k] = val(v)
-          else query[prm.name] = val(sch, prm.example)
+          else { query[prm.name] = val(sch, prm.example); queryMeta[prm.name] = { style, explode } }
         }
-        items.push({ name: op.summary || op.operationId || `${m} ${path}`, method: m.toUpperCase(), url: (base + '/' + path).replace(/([^:])\/{2,}/g, '$1/'), headers, body, query })
+        items.push({ name: op.summary || op.operationId || `${m} ${path}`, method: m.toUpperCase(), url: (base + '/' + path).replace(/([^:])\/{2,}/g, '$1/'), headers, body, query, queryMeta })
       }
     res.json(items)
   } catch (e) {

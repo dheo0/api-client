@@ -14,9 +14,29 @@ const parseQuery = t => {
   if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('JSON 객체({ ... })여야 합니다')
   return o
 }
-const withQuery = (url, q) => {
-  const e = Object.entries(q).flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).filter(x => x !== '' && x != null).map(x => [k, typeof x === 'object' ? JSON.stringify(x) : String(x)]))
-  return e.length ? url + (url.includes('?') ? '&' : '?') + e.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&') : url
+// 파라미터별 style/explode(가져올 때 스펙에서 읽음)대로 직렬화 — Swagger UI와 동일. 메타가 없으면 form+explode
+const enc = encodeURIComponent
+const str = x => (typeof x === 'object' ? JSON.stringify(x) : String(x))
+const empty = x => x === '' || x == null || (Array.isArray(x) && !x.length)
+const serialize = (k, v, { style = 'form', explode = true } = {}) => {
+  if (style === 'json') return [`${enc(k)}=${enc(JSON.stringify(v))}`]
+  if (Array.isArray(v)) {
+    const a = v.filter(x => !empty(x)).map(str)
+    if (!a.length) return []
+    if (style === 'form' && explode) return a.map(x => `${enc(k)}=${enc(x)}`)
+    return [`${enc(k)}=${a.map(enc).join({ spaceDelimited: '%20', pipeDelimited: '%7C' }[style] ?? ',')}`]
+  }
+  if (v && typeof v === 'object') {
+    const e = Object.entries(v).filter(([, x]) => !empty(x))
+    if (style === 'deepObject') return e.map(([p, x]) => `${enc(`${k}[${p}]`)}=${enc(str(x))}`)
+    if (style === 'form' && explode) return e.map(([p, x]) => `${enc(p)}=${enc(str(x))}`)
+    return e.length ? [`${enc(k)}=${e.flatMap(([p, x]) => [enc(p), enc(str(x))]).join(',')}`] : []
+  }
+  return [`${enc(k)}=${enc(str(v))}`]
+}
+const withQuery = (url, q, meta = {}) => {
+  const e = Object.entries(q).filter(([, v]) => !empty(v)).flatMap(([k, v]) => serialize(k, v, meta[k]))
+  return e.length ? url + (url.includes('?') ? '&' : '?') + e.join('&') : url
 }
 const qToText = q => (q && Object.keys(q).length ? JSON.stringify(q, null, 2) : '')
 const pretty = s => { try { return JSON.stringify(JSON.parse(s), null, 2) } catch { return s } }
@@ -32,6 +52,7 @@ watch(history, v => (localStorage.history = JSON.stringify(v)), { deep: true })
 const cur = ref({ name: '', method: 'GET', url: '', body: '' })
 const hdr = ref('')
 const qry = ref('') // Query Params (JSON 객체 문자열)
+const qmeta = ref({}) // 파라미터별 직렬화 방식 {name: {style, explode}}, 가져올 때 채워짐
 const res = ref(null)
 const src = ref('')
 const side = ref('collection')
@@ -64,7 +85,7 @@ const groups = computed(() => {
 
 const resBody = computed(() => (res.value?.body ? pretty(res.value.body) : ''))
 
-const pick = (it, r = null) => { cur.value = { name: it.name || '', method: it.method, url: it.url, body: it.body || '' }; hdr.value = toText(it.headers); qry.value = qToText(it.query); res.value = r }
+const pick = (it, r = null) => { cur.value = { name: it.name || '', method: it.method, url: it.url, body: it.body || '' }; hdr.value = toText(it.headers); qry.value = qToText(it.query); qmeta.value = it.queryMeta || {}; res.value = r }
 
 async function doImport() {
   importing.value = true
@@ -77,7 +98,7 @@ async function doImport() {
 async function send() {
   let q
   try { q = parseQuery(qry.value) } catch (e) { return notify('Params JSON 오류: ' + e.message) }
-  const req = { method: cur.value.method, url: withQuery(cur.value.url, q), headers: toObj(hdr.value), body: cur.value.body }
+  const req = { method: cur.value.method, url: withQuery(cur.value.url, q, qmeta.value), headers: toObj(hdr.value), body: cur.value.body }
   sending.value = true
   try { res.value = await post('/api/send', req) } catch (e) { res.value = { error: e.message } }
   sending.value = false
@@ -87,7 +108,7 @@ async function send() {
 function save() {
   let query
   try { query = parseQuery(qry.value) } catch (e) { return notify('Params JSON 오류: ' + e.message) }
-  items.value.push({ ...cur.value, name: cur.value.name || cur.value.url, headers: toObj(hdr.value), query })
+  items.value.push({ ...cur.value, name: cur.value.name || cur.value.url, headers: toObj(hdr.value), query, queryMeta: qmeta.value })
   notify('저장했습니다'); side.value = 'collection'
 }
 </script>
