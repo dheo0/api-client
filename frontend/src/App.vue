@@ -37,6 +37,15 @@ const bodyErr = computed(() => {
 })
 const formatBody = () => { try { cur.value.body = JSON.stringify(JSON.parse(cur.value.body), null, 2) } catch { notify('올바른 JSON이 아니라 정리할 수 없습니다') } }
 
+// 같은 URL(엔드포인트)끼리 폴더로 묶음. i = items 내 원래 인덱스(삭제용)
+const opened = ref([])
+const pathOf = u => { try { return decodeURIComponent(new URL(u).pathname) } catch { return u } }
+const groups = computed(() => {
+  const m = new Map()
+  items.value.forEach((it, i) => { if (!m.has(it.url)) m.set(it.url, []); m.get(it.url).push({ it, i }) })
+  return [...m].map(([url, entries]) => ({ url, title: pathOf(url), entries }))
+})
+
 const resBody = computed(() => (res.value?.body ? pretty(res.value.body) : ''))
 
 const pick = (it, r = null) => { cur.value = { name: it.name || '', method: it.method, url: it.url, body: it.body || '' }; hdr.value = toText(it.headers); res.value = r }
@@ -72,17 +81,37 @@ function save() {
       </v-tabs>
 
       <div v-if="side === 'collection'">
+        <div class="d-flex align-center px-3 pt-2">
+          <span class="text-caption text-medium-emphasis">{{ groups.length }}개 엔드포인트</span>
+          <v-spacer />
+          <v-btn v-if="items.length" size="small" variant="text" color="error" prepend-icon="mdi-delete-sweep" @click="items = []; opened = []">전체 삭제</v-btn>
+        </div>
         <div class="pa-3">
           <v-textarea v-model="src" label="OpenAPI URL 또는 JSON/YAML" rows="3" density="compact" hide-details auto-grow max-rows="8" />
           <v-btn class="mt-2" block color="primary" prepend-icon="mdi-import" :loading="importing" :disabled="!src.trim()" @click="doImport">OpenAPI 가져오기</v-btn>
         </div>
-        <v-list density="compact">
-          <v-list-item v-for="(it, i) in items" :key="i" :title="it.name" :subtitle="it.url" @click="pick(it)">
-            <template #prepend><v-chip size="x-small" label :color="mColor[it.method]" class="mr-3 justify-center" style="width:62px">{{ it.method }}</v-chip></template>
-            <template #append><v-btn icon="mdi-close" size="x-small" variant="text" @click.stop="items.splice(i, 1)" /></template>
-          </v-list-item>
+        <v-list v-model:opened="opened" density="compact">
+          <template v-for="g in groups" :key="g.url">
+            <v-list-group v-if="g.entries.length > 1" :value="g.url">
+              <template #activator="{ props }">
+                <v-list-item v-bind="props" :title="g.title" prepend-icon="mdi-folder-outline">
+                  <template #append="{ isOpen }">
+                    <v-chip size="x-small" class="mr-2">{{ g.entries.length }}</v-chip>
+                    <v-icon :icon="isOpen ? 'mdi-chevron-up' : 'mdi-chevron-down'" />
+                  </template>
+                </v-list-item>
+              </template>
+              <v-list-item v-for="e in g.entries" :key="e.i" :title="e.it.name" @click="pick(e.it)">
+                <template #prepend><v-chip size="x-small" label :color="mColor[e.it.method]" class="mr-3 justify-center" style="width:62px">{{ e.it.method }}</v-chip></template>
+                <template #append><v-btn icon="mdi-close" size="x-small" variant="text" @click.stop="items.splice(e.i, 1)" /></template>
+              </v-list-item>
+            </v-list-group>
+            <v-list-item v-else :title="g.entries[0].it.name" :subtitle="g.title" @click="pick(g.entries[0].it)">
+              <template #prepend><v-chip size="x-small" label :color="mColor[g.entries[0].it.method]" class="mr-3 justify-center" style="width:62px">{{ g.entries[0].it.method }}</v-chip></template>
+              <template #append><v-btn icon="mdi-close" size="x-small" variant="text" @click.stop="items.splice(g.entries[0].i, 1)" /></template>
+            </v-list-item>
+          </template>
         </v-list>
-        <div v-if="items.length" class="pa-3"><v-btn block variant="text" color="error" @click="items = []">전체 삭제</v-btn></div>
       </div>
 
       <div v-else>
