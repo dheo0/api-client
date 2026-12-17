@@ -39,6 +39,7 @@ const formatBody = () => { try { cur.value.body = JSON.stringify(JSON.parse(cur.
 
 // 같은 URL(엔드포인트)끼리 폴더로 묶음. i = items 내 원래 인덱스(삭제용)
 const opened = ref([])
+watch(side, () => (opened.value = [])) // 탭 전환 시 폴더 모두 닫기
 const pathOf = u => { try { return decodeURIComponent(new URL(u).pathname) } catch { return u } }
 const groups = computed(() => {
   const m = new Map()
@@ -54,7 +55,7 @@ async function doImport() {
   importing.value = true
   try {
     const got = await post('/api/import', { source: src.value })
-    items.value.push(...got); src.value = ''; notify(`${got.length}개 요청을 가져왔습니다`)
+    items.value.push(...got); opened.value = []; src.value = ''; notify(`${got.length}개 요청을 가져왔습니다`)
   } catch (e) { notify(e.message) } finally { importing.value = false }
 }
 
