@@ -34,7 +34,9 @@ app.post('/api/import', async (req, res) => {
   try {
     const src = req.body.source.trim()
     const api = await SwaggerParser.dereference(src.startsWith('http') ? src : YAML.parse(src)) // YAML은 JSON 상위집합
-    const base = api.servers?.[0]?.url?.replace(/\/$/, '') ?? (api.host ? `${api.schemes?.[0] || 'https'}://${api.host}${api.basePath || ''}` : '')
+    // servers가 없으면 스펙을 불러온 주소의 origin, 상대 경로면 스펙 URL 기준으로 해석 (Swagger UI와 동일)
+    const abs = u => (src.startsWith('http') ? new URL(u, src).href : u)
+    const base = abs(api.servers?.[0]?.url ?? (api.host ? `${api.schemes?.[0] || 'https'}://${api.host}${api.basePath || ''}` : '/')).replace(/\/$/, '')
     const items = []
     for (const [path, pi] of Object.entries(api.paths || {}))
       for (const [m, op] of Object.entries(pi)) {
@@ -60,7 +62,7 @@ app.post('/api/import', async (req, res) => {
             for (const [k, v] of Object.entries(sch.properties)) query[k] = val(v)
           else { query[prm.name] = val(sch, prm.example); queryMeta[prm.name] = { style, explode } }
         }
-        items.push({ name: op.summary || op.operationId || `${m} ${path}`, method: m.toUpperCase(), url: (base + '/' + path).replace(/([^:])\/{2,}/g, '$1/'), headers, body, query, queryMeta })
+        items.push({ name: op.summary || op.operationId || `${m} ${path}`, method: m.toUpperCase(), url: (base + '/' + path).replace(/(^|[^:])\/{2,}/g, '$1/'), headers, body, query, queryMeta })
       }
     res.json(items)
   } catch (e) {
