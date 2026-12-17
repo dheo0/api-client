@@ -1,0 +1,56 @@
+import express from 'express'
+import SwaggerParser from '@apidevtools/swagger-parser'
+import YAML from 'yaml'
+
+const app = express()
+app.use(express.json({ limit: '10mb' }))
+
+// 브라우저 CORS 우회용 프록시
+app.post('/api/send', async (req, res) => {
+  const { method = 'GET', url, headers, body } = req.body
+  const t = Date.now()
+  try {
+    const hasBody = body && !['GET', 'HEAD'].includes(method.toUpperCase())
+    const r = await fetch(url, { method, headers, body: hasBody ? body : undefined })
+    res.json({ status: r.status, headers: Object.fromEntries(r.headers), body: await r.text(), ms: Date.now() - t })
+  } catch (e) {
+    res.status(502).json({ message: e.cause?.message || e.message })
+  }
+})
+
+// ponytail: 단순 샘플 생성(oneOf/allOf 미반영)
+const sample = (s, d = 0) => {
+  if (!s || d > 5) return null
+  if (s.example !== undefined) return s.example
+  if (s.properties || s.type === 'object') return Object.fromEntries(Object.entries(s.properties || {}).map(([k, v]) => [k, sample(v, d + 1)]))
+  if (s.type === 'array') return [sample(s.items, d + 1)]
+  if (s.type === 'integer' || s.type === 'number') return 0
+  if (s.type === 'boolean') return false
+  return 'string'
+}
+
+// source = OpenAPI(2/3) URL 또는 JSON/YAML 원문
+app.post('/api/import', async (req, res) => {
+  try {
+    const src = req.body.source.trim()
+    const api = await SwaggerParser.dereference(src.startsWith('http') ? src : YAML.parse(src)) // YAML은 JSON 상위집합
+    const base = api.servers?.[0]?.url?.replace(/\/$/, '') ?? (api.host ? `${api.schemes?.[0] || 'https'}://${api.host}${api.basePath || ''}` : '')
+    const items = []
+    for (const [path, pi] of Object.entries(api.paths || {}))
+      for (const [m, op] of Object.entries(pi)) {
+        if (!['get', 'post', 'put', 'patch', 'delete', 'head', 'options'].includes(m)) continue
+        const headers = {}
+        let body = ''
+        const rb = op.requestBody?.content // OAS3
+        if (rb) { const [ct, v] = Object.entries(rb)[0]; headers['Content-Type'] = ct; body = JSON.stringify(sample(v.schema)) }
+        const p2 = op.parameters?.find(p => p.in === 'body') // Swagger 2
+        if (p2) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(sample(p2.schema)) }
+        items.push({ name: op.summary || op.operationId || `${m} ${path}`, method: m.toUpperCase(), url: base + path, headers, body })
+      }
+    res.json(items)
+  } catch (e) {
+    res.status(400).json({ message: '파싱 실패: ' + e.message })
+  }
+})
+
+app.listen(8080, '127.0.0.1', () => console.log('http://127.0.0.1:8080'))
