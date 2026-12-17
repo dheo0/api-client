@@ -29,6 +29,14 @@ const importing = ref(false)
 const snack = ref({ show: false, text: '' })
 const notify = text => (snack.value = { show: true, text })
 
+// JSON처럼 보이는 body만 검사 (form 등 다른 형식은 무시)
+const bodyErr = computed(() => {
+  const b = cur.value.body?.trim()
+  if (!b || !/^[{[]/.test(b)) return ''
+  try { JSON.parse(b); return '' } catch (e) { return 'JSON 오류: ' + e.message }
+})
+const formatBody = () => { try { cur.value.body = JSON.stringify(JSON.parse(cur.value.body), null, 2) } catch { notify('올바른 JSON이 아니라 정리할 수 없습니다') } }
+
 const resBody = computed(() => (res.value?.body ? pretty(res.value.body) : ''))
 
 const pick = (it, r = null) => { cur.value = { name: it.name || '', method: it.method, url: it.url, body: it.body || '' }; hdr.value = toText(it.headers); res.value = r }
@@ -104,7 +112,14 @@ function save() {
 
         <v-tabs v-model="reqTab" class="mt-3"><v-tab value="headers">Headers</v-tab><v-tab value="body">Body</v-tab></v-tabs>
         <v-textarea v-if="reqTab === 'headers'" v-model="hdr" placeholder="Header-Name: value" rows="5" variant="outlined" class="mt-3 mono" hide-details />
-        <v-textarea v-else v-model="cur.body" placeholder="Body" rows="10" variant="outlined" class="mt-3 mono" hide-details />
+        <div v-else class="mt-3">
+          <div class="d-flex align-center mb-2">
+            <v-chip v-if="cur.body?.trim()" size="small" label :color="bodyErr ? 'error' : 'success'" variant="tonal">{{ bodyErr ? '유효하지 않은 JSON' : '유효한 JSON' }}</v-chip>
+            <v-spacer />
+            <v-btn size="small" variant="tonal" prepend-icon="mdi-code-braces" :disabled="!cur.body?.trim()" @click="formatBody">Format</v-btn>
+          </div>
+          <v-textarea v-model="cur.body" placeholder='{ "key": "value" }' rows="14" variant="outlined" class="mono" :error-messages="bodyErr" auto-grow />
+        </div>
 
         <v-card v-if="res" class="mt-6" variant="outlined">
           <v-card-title class="d-flex align-center ga-3">
