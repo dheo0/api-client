@@ -7,6 +7,11 @@ const post = (url, body) =>
 
 const toText = h => Object.entries(h || {}).map(([k, v]) => `${k}: ${v}`).join('\n')
 const toObj = t => Object.fromEntries(t.split('\n').filter(l => l.includes(':')).map(l => { const i = l.indexOf(':'); return [l.slice(0, i).trim(), l.slice(i + 1).trim()] }))
+// 값이 빈 파라미터는 제외하고 쿼리스트링으로 붙임 (Swagger UI와 동일)
+const withQuery = (url, q) => {
+  const e = Object.entries(q).filter(([, v]) => v !== '')
+  return e.length ? url + (url.includes('?') ? '&' : '?') + e.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&') : url
+}
 const pretty = s => { try { return JSON.stringify(JSON.parse(s), null, 2) } catch { return s } }
 const load = k => JSON.parse(localStorage[k] || '[]')
 const mColor = { GET: 'green', POST: 'orange', PUT: 'blue', PATCH: 'purple', DELETE: 'red' }
@@ -19,10 +24,11 @@ watch(history, v => (localStorage.history = JSON.stringify(v)), { deep: true })
 
 const cur = ref({ name: '', method: 'GET', url: '', body: '' })
 const hdr = ref('')
+const qry = ref('') // Query Params (key: value 줄 단위)
 const res = ref(null)
 const src = ref('')
 const side = ref('collection')
-const reqTab = ref('headers')
+const reqTab = ref('params')
 const resTab = ref('body')
 const sending = ref(false)
 const importing = ref(false)
@@ -49,7 +55,7 @@ const groups = computed(() => {
 
 const resBody = computed(() => (res.value?.body ? pretty(res.value.body) : ''))
 
-const pick = (it, r = null) => { cur.value = { name: it.name || '', method: it.method, url: it.url, body: it.body || '' }; hdr.value = toText(it.headers); res.value = r }
+const pick = (it, r = null) => { cur.value = { name: it.name || '', method: it.method, url: it.url, body: it.body || '' }; hdr.value = toText(it.headers); qry.value = toText(it.query); res.value = r }
 
 async function doImport() {
   importing.value = true
@@ -60,7 +66,7 @@ async function doImport() {
 }
 
 async function send() {
-  const req = { method: cur.value.method, url: cur.value.url, headers: toObj(hdr.value), body: cur.value.body }
+  const req = { method: cur.value.method, url: withQuery(cur.value.url, toObj(qry.value)), headers: toObj(hdr.value), body: cur.value.body }
   sending.value = true
   try { res.value = await post('/api/send', req) } catch (e) { res.value = { error: e.message } }
   sending.value = false
@@ -68,7 +74,7 @@ async function send() {
 }
 
 function save() {
-  items.value.push({ ...cur.value, name: cur.value.name || cur.value.url, headers: toObj(hdr.value) })
+  items.value.push({ ...cur.value, name: cur.value.name || cur.value.url, headers: toObj(hdr.value), query: toObj(qry.value) })
   notify('저장했습니다'); side.value = 'collection'
 }
 </script>
@@ -140,8 +146,9 @@ function save() {
           </v-col>
         </v-row>
 
-        <v-tabs v-model="reqTab" class="mt-3"><v-tab value="headers">Headers</v-tab><v-tab value="body">Body</v-tab></v-tabs>
-        <v-textarea v-if="reqTab === 'headers'" v-model="hdr" placeholder="Header-Name: value" rows="5" variant="outlined" class="mt-3 mono" hide-details />
+        <v-tabs v-model="reqTab" class="mt-3"><v-tab value="params">Params</v-tab><v-tab value="headers">Headers</v-tab><v-tab value="body">Body</v-tab></v-tabs>
+        <v-textarea v-if="reqTab === 'params'" v-model="qry" placeholder="name: value  (한 줄에 하나, 값이 비면 전송 안 함)" rows="6" variant="outlined" class="mt-3 mono" hide-details />
+        <v-textarea v-else-if="reqTab === 'headers'" v-model="hdr" placeholder="Header-Name: value" rows="5" variant="outlined" class="mt-3 mono" hide-details />
         <div v-else class="mt-3">
           <div class="d-flex align-center mb-2">
             <v-chip v-if="cur.body?.trim()" size="small" label :color="bodyErr ? 'error' : 'success'" variant="tonal">{{ bodyErr ? '유효하지 않은 JSON' : '유효한 JSON' }}</v-chip>

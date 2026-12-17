@@ -45,7 +45,15 @@ app.post('/api/import', async (req, res) => {
         if (rb) { const [ct, v] = Object.entries(rb)[0]; headers['Content-Type'] = ct; body = JSON.stringify(sample(v.schema), null, 2) }
         const p2 = op.parameters?.find(p => p.in === 'body') // Swagger 2
         if (p2) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(sample(p2.schema), null, 2) }
-        items.push({ name: op.summary || op.operationId || `${m} ${path}`, method: m.toUpperCase(), url: (base + '/' + path).replace(/([^:])\/{2,}/g, '$1/'), headers, body })
+        const query = {} // in: query 파라미터 (경로 공통 + 오퍼레이션)
+        for (const prm of [...(pi.parameters || []), ...(op.parameters || [])].filter(x => x.in === 'query')) {
+          const sch = prm.schema ?? prm // Swagger 2는 schema 없이 type/default가 파라미터에 직접 있음
+          const val = (sc, ex) => { const v = ex ?? sc?.default ?? sc?.example ?? sc?.enum?.[0] ?? ''; return Array.isArray(v) ? v.join(',') : typeof v === 'object' ? JSON.stringify(v) : String(v) } // ponytail: 배열은 콤마 join, 반복 키(explode)는 미지원
+          if (sch.type === 'object' && sch.properties && prm.explode !== false) // form/explode: 객체는 속성별 쿼리 파라미터로 펼침 (Swagger UI와 동일)
+            for (const [k, v] of Object.entries(sch.properties)) query[k] = val(v)
+          else query[prm.name] = val(sch, prm.example)
+        }
+        items.push({ name: op.summary || op.operationId || `${m} ${path}`, method: m.toUpperCase(), url: (base + '/' + path).replace(/([^:])\/{2,}/g, '$1/'), headers, body, query })
       }
     res.json(items)
   } catch (e) {
