@@ -48,7 +48,7 @@ app.post('/api/import', async (req, res) => {
         const query = {} // in: query 파라미터 (경로 공통 + 오퍼레이션)
         for (const prm of [...(pi.parameters || []), ...(op.parameters || [])].filter(x => x.in === 'query')) {
           const sch = prm.schema ?? prm // Swagger 2는 schema 없이 type/default가 파라미터에 직접 있음
-          const val = (sc, ex) => { const v = ex ?? sc?.default ?? sc?.example ?? sc?.enum?.[0] ?? ''; return Array.isArray(v) ? v.join(',') : typeof v === 'object' ? JSON.stringify(v) : String(v) } // ponytail: 배열은 콤마 join, 반복 키(explode)는 미지원
+          const val = (sc, ex) => ex ?? sc?.default ?? sc?.example ?? sc?.enum?.[0] ?? (sc?.type === 'array' ? [] : '')
           if (sch.type === 'object' && sch.properties && prm.explode !== false) // form/explode: 객체는 속성별 쿼리 파라미터로 펼침 (Swagger UI와 동일)
             for (const [k, v] of Object.entries(sch.properties)) query[k] = val(v)
           else query[prm.name] = val(sch, prm.example)

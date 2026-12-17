@@ -7,11 +7,18 @@ const post = (url, body) =>
 
 const toText = h => Object.entries(h || {}).map(([k, v]) => `${k}: ${v}`).join('\n')
 const toObj = t => Object.fromEntries(t.split('\n').filter(l => l.includes(':')).map(l => { const i = l.indexOf(':'); return [l.slice(0, i).trim(), l.slice(i + 1).trim()] }))
-// 값이 빈 파라미터는 제외하고 쿼리스트링으로 붙임 (Swagger UI와 동일)
+// Params(JSON 객체) → 쿼리스트링. 배열은 키 반복(a=1&a=2), 빈 값/빈 배열/null은 제외 (Swagger UI와 동일)
+const parseQuery = t => {
+  if (!t.trim()) return {}
+  const o = JSON.parse(t)
+  if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('JSON 객체({ ... })여야 합니다')
+  return o
+}
 const withQuery = (url, q) => {
-  const e = Object.entries(q).filter(([, v]) => v !== '')
+  const e = Object.entries(q).flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).filter(x => x !== '' && x != null).map(x => [k, typeof x === 'object' ? JSON.stringify(x) : String(x)]))
   return e.length ? url + (url.includes('?') ? '&' : '?') + e.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&') : url
 }
+const qToText = q => (q && Object.keys(q).length ? JSON.stringify(q, null, 2) : '')
 const pretty = s => { try { return JSON.stringify(JSON.parse(s), null, 2) } catch { return s } }
 const load = k => JSON.parse(localStorage[k] || '[]')
 const mColor = { GET: 'green', POST: 'orange', PUT: 'blue', PATCH: 'purple', DELETE: 'red' }
@@ -24,7 +31,7 @@ watch(history, v => (localStorage.history = JSON.stringify(v)), { deep: true })
 
 const cur = ref({ name: '', method: 'GET', url: '', body: '' })
 const hdr = ref('')
-const qry = ref('') // Query Params (key: value 줄 단위)
+const qry = ref('') // Query Params (JSON 객체 문자열)
 const res = ref(null)
 const src = ref('')
 const side = ref('collection')
@@ -41,6 +48,8 @@ const bodyErr = computed(() => {
   if (!b || !/^[{[]/.test(b)) return ''
   try { JSON.parse(b); return '' } catch (e) { return 'JSON 오류: ' + e.message }
 })
+const qryErr = computed(() => { try { parseQuery(qry.value); return '' } catch (e) { return 'JSON 오류: ' + e.message } })
+const formatQry = () => { try { qry.value = JSON.stringify(parseQuery(qry.value), null, 2) } catch { notify('올바른 JSON 객체가 아니라 정리할 수 없습니다') } }
 const formatBody = () => { try { cur.value.body = JSON.stringify(JSON.parse(cur.value.body), null, 2) } catch { notify('올바른 JSON이 아니라 정리할 수 없습니다') } }
 
 // 같은 URL(엔드포인트)끼리 폴더로 묶음. i = items 내 원래 인덱스(삭제용)
@@ -55,7 +64,7 @@ const groups = computed(() => {
 
 const resBody = computed(() => (res.value?.body ? pretty(res.value.body) : ''))
 
-const pick = (it, r = null) => { cur.value = { name: it.name || '', method: it.method, url: it.url, body: it.body || '' }; hdr.value = toText(it.headers); qry.value = toText(it.query); res.value = r }
+const pick = (it, r = null) => { cur.value = { name: it.name || '', method: it.method, url: it.url, body: it.body || '' }; hdr.value = toText(it.headers); qry.value = qToText(it.query); res.value = r }
 
 async function doImport() {
   importing.value = true
@@ -66,7 +75,9 @@ async function doImport() {
 }
 
 async function send() {
-  const req = { method: cur.value.method, url: withQuery(cur.value.url, toObj(qry.value)), headers: toObj(hdr.value), body: cur.value.body }
+  let q
+  try { q = parseQuery(qry.value) } catch (e) { return notify('Params JSON 오류: ' + e.message) }
+  const req = { method: cur.value.method, url: withQuery(cur.value.url, q), headers: toObj(hdr.value), body: cur.value.body }
   sending.value = true
   try { res.value = await post('/api/send', req) } catch (e) { res.value = { error: e.message } }
   sending.value = false
@@ -74,7 +85,9 @@ async function send() {
 }
 
 function save() {
-  items.value.push({ ...cur.value, name: cur.value.name || cur.value.url, headers: toObj(hdr.value), query: toObj(qry.value) })
+  let query
+  try { query = parseQuery(qry.value) } catch (e) { return notify('Params JSON 오류: ' + e.message) }
+  items.value.push({ ...cur.value, name: cur.value.name || cur.value.url, headers: toObj(hdr.value), query })
   notify('저장했습니다'); side.value = 'collection'
 }
 </script>
@@ -147,7 +160,14 @@ function save() {
         </v-row>
 
         <v-tabs v-model="reqTab" class="mt-3"><v-tab value="params">Params</v-tab><v-tab value="headers">Headers</v-tab><v-tab value="body">Body</v-tab></v-tabs>
-        <v-textarea v-if="reqTab === 'params'" v-model="qry" placeholder="name: value  (한 줄에 하나, 값이 비면 전송 안 함)" rows="6" variant="outlined" class="mt-3 mono" hide-details />
+        <div v-if="reqTab === 'params'" class="mt-3">
+          <div class="d-flex align-center mb-2">
+            <v-chip v-if="qry.trim()" size="small" label :color="qryErr ? 'error' : 'success'" variant="tonal">{{ qryErr ? '유효하지 않은 JSON' : '유효한 JSON' }}</v-chip>
+            <v-spacer />
+            <v-btn size="small" variant="tonal" prepend-icon="mdi-code-braces" :disabled="!qry.trim()" @click="formatQry">Format</v-btn>
+          </div>
+          <v-textarea v-model="qry" placeholder='{ "status": "available", "page": 1, "tags": ["a", "b"] }' rows="8" variant="outlined" class="mono" :error-messages="qryErr" auto-grow />
+        </div>
         <v-textarea v-else-if="reqTab === 'headers'" v-model="hdr" placeholder="Header-Name: value" rows="5" variant="outlined" class="mt-3 mono" hide-details />
         <div v-else class="mt-3">
           <div class="d-flex align-center mb-2">

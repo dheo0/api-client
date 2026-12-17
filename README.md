@@ -8,6 +8,7 @@ Postman 스타일의 가벼운 API 테스트 도구. OpenAPI(Swagger) 문서를 
 ## 기능
 
 - OpenAPI 3.x / Swagger 2.0 가져오기 (URL 또는 JSON/YAML 붙여넣기) → 요청 목록 자동 생성 (메서드, URL, Content-Type, 샘플 body)
+- Query Parameters는 Params 탭에 JSON 객체로 입력 (`{"status": "available", "tags": ["a", "b"]}` → `?status=available&tags=a&tags=b`, 빈 값은 제외)
 - 요청 전송 (메서드/URL/헤더/body) 및 응답 확인 (상태, 소요 시간, 헤더, JSON 포맷팅)
 - 컬렉션 저장, 요청 히스토리 (최근 100건, 요청과 응답 복원)
 - 데이터는 브라우저 localStorage에 저장
@@ -28,7 +29,7 @@ cd frontend && npm install && npm run dev
 
 | 엔드포인트 | 설명 |
 |---|---|
-| `POST /api/import` `{ source }` | OpenAPI URL 또는 원문 → `[{ name, method, url, headers, body }]` |
+| `POST /api/import` `{ source }` | OpenAPI URL 또는 원문 → `[{ name, method, url, headers, body, query }]` |
 | `POST /api/send` `{ method, url, headers, body }` | 요청 대리 전송 → `{ status, headers, body, ms }` |
 
 ## 주의
