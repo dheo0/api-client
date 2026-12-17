@@ -45,7 +45,7 @@ app.post('/api/import', async (req, res) => {
         if (rb) { const [ct, v] = Object.entries(rb)[0]; headers['Content-Type'] = ct; body = JSON.stringify(sample(v.schema), null, 2) }
         const p2 = op.parameters?.find(p => p.in === 'body') // Swagger 2
         if (p2) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(sample(p2.schema), null, 2) }
-        items.push({ name: op.summary || op.operationId || `${m} ${path}`, method: m.toUpperCase(), url: base + path, headers, body })
+        items.push({ name: op.summary || op.operationId || `${m} ${path}`, method: m.toUpperCase(), url: (base + '/' + path).replace(/([^:])\/{2,}/g, '$1/'), headers, body })
       }
     res.json(items)
   } catch (e) {
